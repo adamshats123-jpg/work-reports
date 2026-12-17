@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en" dir="ltr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="robots" content="noindex">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Manager">
+  <title>Work Reports – Manager</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="../icons/manager-192.png">
+  <link rel="apple-touch-icon" href="../icons/manager-apple-touch-icon.png">
+  <link rel="stylesheet" href="../style.css">
+  <style>:root { --primary: #0f766e; --primary-dark: #115e59; --info-bg: #e0f2ef; --info: #134e4a; }</style>
+</head>
+<body>
+  <header class="topbar">
+    <h1 data-i18n="managerTitle">Reports</h1>
+    <div class="row">
+      <select id="lang" data-i18n-aria="language"></select>
+      <button id="settingsBtn" class="chip" type="button" hidden data-i18n-aria="settings">⚙</button>
+      <button id="logoutBtn" class="chip" type="button" hidden data-i18n="logout"></button>
+    </div>
+  </header>
+  <div id="demoBanner" class="banner info" hidden data-i18n="demoPin"></div>
+
+  <main id="login" class="screen" hidden>
+    <form id="loginForm" class="card" novalidate>
+      <label class="field">
+        <span data-i18n="managerPin"></span>
+        <input id="pin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
+      </label>
+      <p id="loginError" class="error" role="alert" hidden></p>
+      <button id="loginBtn" class="btn primary big" type="submit" data-i18n="login"></button>
+    </form>
+  </main>
+
+  <!-- Everyone's reports -->
+  <main id="feed" class="screen" hidden>
+    <div class="toolbar">
+      <select id="range">
+        <option value="0" data-i18n="today"></option>
+        <option value="1" data-i18n="yesterday"></option>
+        <option value="7" data-i18n="last7"></option>
+        <option value="30" data-i18n="last30"></option>
+        <option value="day" data-i18n="pickDay"></option>
+      </select>
+      <input id="day" type="date" hidden>
+      <select id="worker"></select>
+    </div>
+    <div class="toolbar">
+      <input id="search" type="search" dir="auto" autocomplete="off" data-i18n-ph="search">
+      <button id="refreshBtn" class="btn" type="button" data-i18n="refresh"></button>
+    </div>
+    <p id="summary" class="summary muted"></p>
+    <p><a id="sheetLink" class="btn small" target="_blank" rel="noopener" hidden data-i18n="openSheet"></a></p>
+    <div id="list"></div>
+  </main>
+
+  <!-- Settings (⚙): the task checklist, the report rules and the codes -->
+  <main id="settingsScreen" class="screen" hidden>
+    <div class="settings-head">
+      <button id="settingsBack" class="btn small" type="button">‹ <span data-i18n="back"></span></button>
+      <h2 data-i18n="settings"></h2>
+    </div>
+    <section class="card">
+      <h2 data-i18n="tasksSettings"></h2>
+      <p class="muted" data-i18n="tasksSettingsHint"></p>
+      <div id="taskEditor"></div>
+      <button id="addTask" class="btn outline" type="button" data-i18n="addTask"></button>
+    </section>
+    <section class="card">
+      <h2 data-i18n="rulesTitle"></h2>
+      <label class="check"><input id="ruleSite" type="checkbox"><span data-i18n="requireSite"></span></label>
+      <label class="check"><input id="rulePhoto" type="checkbox"><span data-i18n="requirePhoto"></span></label>
+    </section>
+    <section class="card">
+      <h2 data-i18n="codesTitle"></h2>
+      <label class="field">
+        <span data-i18n="teamCode"></span>
+        <input id="teamCodeInput" maxlength="40" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <small class="muted" data-i18n="teamCodeChangeHint"></small>
+      </label>
+      <label class="field">
+        <span data-i18n="newPin"></span>
+        <input id="newPinInput" type="password" maxlength="40" autocomplete="new-password" autocapitalize="off" spellcheck="false">
+        <small class="muted" data-i18n="newPinHint"></small>
+      </label>
+    </section>
+    <p id="settingsError" class="error" role="alert" hidden></p>
+    <button id="saveSettings" class="btn primary big" type="button" data-i18n="saveSettings"></button>
+  </main>
+
+  <div id="lightbox" class="lightbox" hidden>
+    <img id="lbImg" alt="">
+    <button id="lbClose" class="close" type="button" data-i18n-aria="close">✕</button>
+    <button id="lbPrev" class="prev" type="button" data-i18n-aria="prevPhoto">‹</button>
+    <button id="lbNext" class="next" type="button" data-i18n-aria="nextPhoto">›</button>
+  </div>
+
+  <script src="../config.js"></script>
+  <script src="../i18n.js"></script>
+  <script src="../common.js"></script>
+  <script src="manager.js"></script>
+</body>
+</html>
