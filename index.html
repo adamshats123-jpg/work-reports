@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#2563eb">
+  <meta name="theme-color" content="#ffffff">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Reports">
@@ -15,7 +15,10 @@
 </head>
 <body>
   <header class="topbar">
-    <h1 data-i18n="appName">Work Reports</h1>
+    <div class="brand">
+      <img src="icons/company-tree.png" alt="" width="34" height="34">
+      <h1 data-i18n="appName">Work Reports</h1>
+    </div>
     <button id="profileBtn" class="chip" type="button" hidden>👤 <span id="profileName"></span></button>
   </header>
 
@@ -28,98 +31,179 @@
     </span>
   </div>
 
-  <!-- First time: language, name and team code -->
+  <!-- First time: language, worker number and personal PIN -->
   <main id="welcome" class="screen" hidden>
-    <section class="card">
+    <section class="card welcome">
+      <div class="logo-grow" aria-hidden="true"><img src="icons/company-logo.png" alt=""></div>
       <div id="welcomeLangs"></div>
       <h2 data-i18n="welcomeTitle"></h2>
       <p data-i18n="welcomeText"></p>
       <form id="welcomeForm" novalidate>
-        <label class="field">
-          <span data-i18n="yourName"></span>
-          <input id="wName" dir="auto" autocomplete="name" maxlength="80" required>
-        </label>
-        <label class="field">
-          <span data-i18n="teamCode"></span>
-          <input id="wCode" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
-          <small class="muted" data-i18n="teamCodeHint"></small>
-        </label>
+        <div class="grid2">
+          <label class="field">
+            <span data-i18n="workerNo"></span>
+            <input id="wNum" inputmode="numeric" autocomplete="username" maxlength="10" placeholder="010" required>
+          </label>
+          <label class="field">
+            <span data-i18n="pin"></span>
+            <input id="wPin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="20" required>
+          </label>
+        </div>
+        <small class="muted block" data-i18n="loginHint"></small>
         <p id="welcomeError" class="error" role="alert" hidden></p>
         <button id="welcomeBtn" class="btn primary big" type="submit" data-i18n="start"></button>
       </form>
     </section>
   </main>
 
-  <!-- Every day: the report form and the list of my reports -->
+  <!-- Every day: the report form (like the paper form) and my reports -->
   <main id="main" class="screen" hidden>
-    <button id="codeBanner" class="banner danger" type="button" hidden data-i18n="codeBanner"></button>
+    <button id="loginBanner" class="banner danger" type="button" hidden data-i18n="loginBanner"></button>
     <div id="waitingBanner" class="banner warn" hidden>
       <span id="waitingText"></span>
       <button id="sendNowBtn" class="btn small" type="button" data-i18n="sendNow"></button>
     </div>
 
-    <form id="reportForm" class="card" novalidate>
-      <h2 data-i18n="newReport"></h2>
-      <label class="field">
-        <span id="siteLabel"></span>
-        <input id="site" dir="auto" list="siteList" maxlength="200" autocomplete="off" data-i18n-ph="sitePlaceholder">
-        <datalist id="siteList"></datalist>
-      </label>
-      <!-- The checklist comes from the manager's settings; it's hidden when there are no tasks -->
-      <fieldset id="tasksField" class="field" hidden>
-        <legend data-i18n="notes"></legend>
-        <small class="muted" data-i18n="tasksHint"></small>
-        <div id="taskList" class="task-list"></div>
-      </fieldset>
-      <label class="field">
-        <span id="notesLabel"></span>
-        <textarea id="notes" dir="auto" rows="3" maxlength="5000"></textarea>
-      </label>
-      <div class="field">
-        <span data-i18n="photos"></span>
-        <div class="photo-buttons">
-          <label class="btn outline">
-            <input id="cameraInput" class="visually-hidden" type="file" accept="image/*" capture="environment">
-            <span aria-hidden="true">📷</span> <span data-i18n="takePhoto"></span>
+    <form id="reportForm" novalidate>
+      <section class="card" id="firstCard">
+        <h2 id="formTitle" data-i18n="newReport"></h2>
+        <div class="grid2">
+          <label class="field">
+            <span class="req" data-i18n="date"></span>
+            <input id="date" type="date" required>
           </label>
-          <label class="btn outline">
-            <input id="galleryInput" class="visually-hidden" type="file" accept="image/*" multiple>
-            <span aria-hidden="true">🖼️</span> <span data-i18n="fromGallery"></span>
+          <label class="field">
+            <span data-i18n="section"></span>
+            <input id="section" dir="auto" maxlength="60" autocomplete="off">
           </label>
         </div>
-        <p id="photoStatus" class="muted" role="status" hidden></p>
-        <div id="photoGrid" class="photo-grid"></div>
-      </div>
-      <button id="sendBtn" class="btn primary big" type="submit" data-i18n="send"></button>
+        <label class="field">
+          <span class="req" data-i18n="team"></span>
+          <input id="team" dir="auto" maxlength="300" autocomplete="off" data-i18n-ph="teamHint" required>
+        </label>
+        <label class="field">
+          <span class="req" data-i18n="project"></span>
+          <input id="project" dir="auto" list="projectList" maxlength="200" autocomplete="off" required>
+          <datalist id="projectList"></datalist>
+        </label>
+        <label class="field">
+          <span class="req" data-i18n="pit"></span>
+          <input id="pit" dir="auto" maxlength="100" autocomplete="off" required>
+        </label>
+        <div class="field">
+          <span id="cutLabel" data-i18n="cut"></span>
+          <div class="inline">
+            <input id="cutNum" inputmode="numeric" maxlength="30" autocomplete="off" aria-labelledby="cutLabel">
+            <div class="seg" role="radiogroup">
+              <label><input type="radio" name="cutDir" value="N"><span data-i18n="north"></span></label>
+              <label><input type="radio" name="cutDir" value="S"><span data-i18n="south"></span></label>
+            </div>
+          </div>
+        </div>
+        <div class="field" id="plannedField">
+          <span class="req" data-i18n="planned"></span>
+          <div class="seg wide" role="radiogroup">
+            <label><input type="radio" name="planned" value="yes"><span data-i18n="yes"></span></label>
+            <label><input type="radio" name="planned" value="no"><span data-i18n="no"></span></label>
+          </div>
+        </div>
+        <label class="check"><input id="night" type="checkbox"><span data-i18n="nightWork"></span></label>
+        <div class="field">
+          <span data-i18n="hours"></span>
+          <div class="grid2 tight">
+            <label class="mini"><small data-i18n="hoursFrom"></small><input id="hoursFrom" type="time"></label>
+            <label class="mini"><small data-i18n="hoursTo"></small><input id="hoursTo" type="time"></label>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 data-i18n="secWork"></h2>
+        <div class="check-detail">
+          <label class="check"><input id="closure" type="checkbox"><span data-i18n="closure"></span></label>
+          <input id="closureModel" class="detail" dir="auto" maxlength="100" data-i18n-ph="model" hidden>
+        </div>
+        <div class="check-detail">
+          <label class="check"><input id="panel" type="checkbox"><span data-i18n="panel"></span></label>
+          <input id="panelModel" class="detail" dir="auto" maxlength="100" data-i18n-ph="model" hidden>
+        </div>
+        <div class="check-detail">
+          <label class="check"><input id="cablesAdded" type="checkbox"><span data-i18n="cablesAdded"></span></label>
+          <input id="cablesQty" class="detail" inputmode="numeric" maxlength="20" data-i18n-ph="quantity" hidden>
+        </div>
+        <label class="check"><input id="opened" type="checkbox"><span data-i18n="opened"></span></label>
+        <label class="field">
+          <span data-i18n="splices"></span>
+          <input id="splices" inputmode="numeric" maxlength="20" autocomplete="off">
+        </label>
+        <label class="field">
+          <span data-i18n="equipment"></span>
+          <input id="equipment" dir="auto" maxlength="1000" autocomplete="off" data-i18n-ph="equipmentHint">
+        </label>
+        <div class="field">
+          <span data-i18n="omission"></span>
+          <div class="seg wide" role="radiogroup">
+            <label><input type="radio" name="omission" value="yes"><span data-i18n="yes"></span></label>
+            <label><input type="radio" name="omission" value="no"><span data-i18n="no"></span></label>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2 data-i18n="secCables"></h2>
+        <div id="cableList"></div>
+        <button id="addCable" class="btn outline wide" type="button" data-i18n="addCable"></button>
+      </section>
+
+      <section class="card">
+        <label class="field">
+          <span data-i18n="notes"></span>
+          <textarea id="notes" dir="auto" rows="3" maxlength="5000"></textarea>
+        </label>
+        <div class="field" id="photoField">
+          <span id="photosLabel" data-i18n="photos"></span>
+          <div class="photo-buttons">
+            <label class="btn outline">
+              <input id="cameraInput" class="visually-hidden" type="file" accept="image/*" capture="environment">
+              <span aria-hidden="true">📷</span> <span data-i18n="takePhoto"></span>
+            </label>
+            <label class="btn outline">
+              <input id="galleryInput" class="visually-hidden" type="file" accept="image/*" multiple>
+              <span aria-hidden="true">🖼️</span> <span data-i18n="fromGallery"></span>
+            </label>
+          </div>
+          <p id="photoStatus" class="muted" role="status" hidden></p>
+          <div id="photoGrid" class="photo-grid"></div>
+        </div>
+        <button id="sendBtn" class="btn primary big" type="submit" data-i18n="send"></button>
+        <button id="cancelEdit" class="btn wide gap-top" type="button" hidden data-i18n="cancelEdit"></button>
+      </section>
     </form>
 
     <section class="card">
       <h2 data-i18n="myReports"></h2>
       <ul id="history" class="history"></ul>
+      <button id="moreBtn" class="btn wide" type="button" hidden data-i18n="showMore"></button>
     </section>
   </main>
 
+  <!-- Shown for a moment after a report is sent -->
+  <div id="sentOverlay" class="sent-overlay" hidden>
+    <div class="tree-grow"><img src="icons/company-tree.png" alt=""></div>
+    <p id="sentText"></p>
+  </div>
+
   <dialog id="settings">
-    <form id="settingsForm" novalidate>
-      <h2 data-i18n="settings"></h2>
-      <div class="field">
-        <span data-i18n="language"></span>
-        <div id="settingsLangs"></div>
-      </div>
-      <label class="field">
-        <span data-i18n="yourName"></span>
-        <input id="sName" dir="auto" maxlength="80" required>
-      </label>
-      <label class="field">
-        <span data-i18n="teamCode"></span>
-        <input id="sCode" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" required>
-      </label>
-      <p id="settingsError" class="error" role="alert" hidden></p>
-      <div class="row end">
-        <button id="settingsCancel" class="btn" type="button" data-i18n="cancel"></button>
-        <button id="settingsSave" class="btn primary" type="submit" data-i18n="save"></button>
-      </div>
-    </form>
+    <h2 data-i18n="settings"></h2>
+    <div class="field">
+      <span data-i18n="language"></span>
+      <div id="settingsLangs"></div>
+    </div>
+    <p class="who">👤 <span id="settingsWho" dir="auto"></span></p>
+    <div class="row spread">
+      <button id="logoutBtn" class="btn danger" type="button" data-i18n="logout"></button>
+      <button id="settingsClose" class="btn primary" type="button" data-i18n="close"></button>
+    </div>
   </dialog>
 
   <script src="config.js"></script>

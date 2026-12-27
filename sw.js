@@ -1,11 +1,12 @@
 // Keeps a copy of the app on the phone so it opens even without internet.
 // It always asks the network first, so changes you publish show up as soon as there's a connection.
-const CACHE = 'work-reports-v2';
+const CACHE = 'work-reports-v3';
 const FILES = [
   './', './index.html', './style.css', './config.js', './i18n.js', './common.js', './app.js',
   './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png',
   './manager/', './manager/index.html', './manager/manager.js', './manager/manifest.webmanifest',
-  './icons/manager-192.png', './icons/manager-512.png'
+  './icons/manager-192.png', './icons/manager-512.png', './manager/xlsx.js',
+  './icons/company-logo.png', './icons/company-tree.png'
 ];
 
 self.addEventListener('install', e => {

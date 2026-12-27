@@ -33,47 +33,90 @@ async function api(payload, timeoutMs = 90000) {
   }
 }
 
-// The placeholder checklist and rules. The real ones come from the backend, where the
-// manager edits them; these are only used in demo mode.
-const DEFAULT_SETTINGS = {
-  tasks: [
-    { id: 'a', en: 'Task A', ru: 'Задача A', he: 'משימה A' },
-    { id: 'b', en: 'Task B', ru: 'Задача B', he: 'משימה B' },
-    { id: 'c', en: 'Task C', ru: 'Задача C', he: 'משימה C' },
-    { id: 'd', en: 'Task D', ru: 'Задача D', he: 'משימה D' }
-  ],
-  requirePhoto: false,
-  requireSite: true
-};
+const DEFAULT_SETTINGS = { requirePhoto: true };
 
-// A task's name in the current language, or else the first language that's filled in.
-const taskLabel = task => task[LANG] || task.en || task.ru || task.he || '';
+// ---------- The report's fields, in the order of the paper form ----------
+// Used for the manager's cards, the PDF and the Excel file.
+const sameNum = (a, b) => String(a).trim() !== '' && (String(a).trim() === String(b).trim() ||
+  (/^\d+$/.test(String(a).trim()) && /^\d+$/.test(String(b).trim()) && Number(a) === Number(b)));
+const yesNo = v => (v === 'yes' ? t('yes') : v === 'no' ? t('no') : '');
+const done = (on, detail) => (on ? (detail ? '✓ ' + detail : '✓') : '');
+const hoursText = r => (r.hoursFrom || r.hoursTo ? `${r.hoursFrom || '?'}–${r.hoursTo || '?'}` : '');
+const cutText = r => [r.cutNum, r.cutDir].filter(Boolean).join(' ');
 
-// Demo mode (no API_URL yet): pretends to be the backend, saving on this device.
+// [label key, value] for the header part of the form
+function detailFields(r) {
+  return [
+    ['date', r.date], ['team', r.team], ['project', r.project], ['section', r.section], ['pit', r.pit],
+    ['cut', cutText(r)], ['planned', yesNo(r.planned)], ['nightWork', r.night ? t('yes') : ''], ['hours', hoursText(r)]
+  ];
+}
+// [label key, value] for "work done"
+function workFields(r) {
+  return [
+    ['closure', done(r.closure, r.closureModel)], ['panel', done(r.panel, r.panelModel)],
+    ['cablesAdded', done(r.cablesAdded, r.cablesQty)], ['equipment', r.equipment], ['splices', r.splices],
+    ['opened', r.opened ? '✓' : ''], ['omission', yesNo(r.omission)]
+  ];
+}
+const CABLE_FIELDS = [['direction', 'dir'], ['cableType', 'type'], ['cableNo', 'no'], ['meters', 'meters'], ['otdr', 'otdr']];
+
+// Photo previews come straight from Google Drive (or, in demo mode, from this device).
+const driveImage = (id, width) => `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w${width}`;
+function photoList(r) {
+  return (r.photoIds || []).map((id, i) => {
+    const local = r.photoUrls && r.photoUrls[i];
+    return { id, thumb: local || driveImage(id, 400), full: local || driveImage(id, 2000) };
+  });
+}
+
+// ---------- Demo mode (no API_URL yet): pretends to be the backend, saving on this device ----------
 async function demoApi(p) {
-  await new Promise(r => setTimeout(r, 400));
+  await new Promise(r => setTimeout(r, 300));
   const settings = JSON.parse(localStorage.getItem('demoSettings') || 'null') || DEFAULT_SETTINGS;
-  const teamCode = localStorage.getItem('demoTeamCode') || '123456';
-  if (p.action === 'check') return p.teamCode ? { ok: true, settings } : { ok: false, error: 'bad_code' };
-  if (p.action === 'submit') {
-    const r = p.report;
-    await db.put('demo', {
-      id: r.id, date: r.date, time: r.time, worker: r.worker, site: r.site, notes: r.notes, tasks: r.tasks || [],
-      photoUrls: r.photos.map(ph => 'data:' + ph.type + ';base64,' + ph.data)
-    });
-    return { ok: true, id: r.id };
-  }
-  if (p.action === 'list') {
-    const reports = (await db.getAll('demo'))
-      .filter(r => r.date >= p.from && r.date <= p.to)
-      .sort((a, b) => (b.date + b.time).localeCompare(a.date + a.time));
-    return { ok: true, reports, settings, publicPhotos: true, sheetUrl: '' };
-  }
-  if (p.action === 'adminGet') return { ok: true, settings, teamCode };
-  if (p.action === 'adminSave') {
-    localStorage.setItem('demoSettings', JSON.stringify(p.settings));
-    if (p.teamCode) localStorage.setItem('demoTeamCode', p.teamCode);
-    return { ok: true, settings: p.settings, teamCode: p.teamCode || teamCode };
+  const workers = JSON.parse(localStorage.getItem('demoWorkers') || 'null') ||
+    [{ num: '010', name: 'Demo Worker', pin: '1234' }];
+  const manager = ['list', 'adminGet', 'adminSave'].includes(p.action);
+  const me = workers.find(w => sameNum(w.num, p.worker) && w.pin === String(p.pin || '').trim());
+  if (!manager && !me) return { ok: false, error: 'bad_login' };
+  const all = (await db.getAll('demo')).sort((a, b) => (b.date + b.received).localeCompare(a.date + a.received));
+  const worker = me && { num: me.num, name: me.name };
+  switch (p.action) {
+    case 'login': return { ok: true, worker, settings };
+    case 'mine': {
+      const mine = all.filter(r => sameNum(r.workerNo, me.num));
+      return { ok: true, worker, settings, reports: mine.slice(0, p.limit || 30), more: mine.length > (p.limit || 30) };
+    }
+    case 'submit': {
+      const r = p.report;
+      const old = all.find(x => x.id === r.id);
+      if (old && !sameNum(old.workerNo, me.num)) return { ok: false, error: 'not_yours' };
+      if (!old && r.edit) return { ok: false, error: 'gone' };
+      const keep = old ? old.photoIds.map((id, i) => [id, old.photoUrls[i]]).filter(([id]) => (r.keepPhotoIds || []).includes(id)) : [];
+      const added = r.photos.map(ph => [uid(), 'data:' + ph.type + ';base64,' + ph.data]);
+      const photos = keep.concat(added);
+      const now = new Date().toISOString().slice(0, 16);
+      const saved = Object.assign({}, r, {
+        workerNo: me.num, workerName: me.name, received: old ? old.received : now, changed: old ? now : '',
+        photoIds: photos.map(x => x[0]), photoUrls: photos.map(x => x[1]), folderId: ''
+      });
+      delete saved.photos; delete saved.keepPhotoIds; delete saved.edit; delete saved.sub;
+      await db.put('demo', saved);
+      return { ok: true, id: r.id, photoIds: saved.photoIds };
+    }
+    case 'remove': {
+      const old = all.find(x => x.id === p.id);
+      if (old && !sameNum(old.workerNo, me.num)) return { ok: false, error: 'not_yours' };
+      if (old) await db.del('demo', p.id);
+      return { ok: true, id: p.id };
+    }
+    case 'list':
+      return { ok: true, reports: all.filter(r => r.date >= p.from && r.date <= p.to), settings, publicPhotos: true, sheetUrl: '' };
+    case 'adminGet': return { ok: true, settings, workers };
+    case 'adminSave':
+      localStorage.setItem('demoSettings', JSON.stringify(p.settings));
+      if (Array.isArray(p.workers)) localStorage.setItem('demoWorkers', JSON.stringify(p.workers));
+      return { ok: true, settings: p.settings, workers: p.workers || workers };
   }
   return { ok: false, error: 'bad_request' };
 }
@@ -118,6 +161,9 @@ const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); r
 const uid = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g,
   c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+// "2026-12-26" → "26.12.2026"; "2026-12-26T14:05" → "26.12 14:05"
+const dmy = s => (s ? s.slice(0, 10).split('-').reverse().join('.') : '');
+const stampText = s => (s ? `${s.slice(8, 10)}.${s.slice(5, 7)} ${s.slice(11, 16)}`.trim() : '');
 
 // "Today", "Yesterday" or e.g. "Monday, 14 December" in the current language.
 function niceDate(dateStr) {

@@ -1,11 +1,11 @@
 // Manager page: your dad enters his PIN once and sees everyone's reports with photos.
-// The ⚙ button opens his settings: the task checklist, the report rules and the codes.
+// He can download them as Excel, print one as a PDF that looks like the paper form,
+// and in ⚙ add workers (number, name, PIN), set the photo rule and change his PIN.
 const $ = id => document.getElementById(id);
 
 let pin = localStorage.getItem('managerPin') || '';
-let reports = [];                // everything loaded for the chosen period
-let shown = [];                  // after the worker filter and the search
-let settings = DEFAULT_SETTINGS; // the checklist and rules as saved on the backend
+let reports = [];   // everything loaded for the chosen period
+let shown = [];     // after the worker filter and the search
 let publicPhotos = true;
 let loadSeq = 0;
 let lightbox = { list: [], i: 0 };
@@ -14,7 +14,7 @@ buildLangSelect($('lang'));
 setLang(detectLang());
 document.addEventListener('langchange', () => {
   render();
-  if (!$('settingsScreen').hidden) renderEditor(collectTasks());
+  if (!$('settingsScreen').hidden) renderWorkers(collectWorkers());
 });
 $('demoBanner').hidden = !DEMO;
 registerServiceWorker('../sw.js');
@@ -27,10 +27,11 @@ $('day').addEventListener('change', load);
 $('worker').addEventListener('change', render);
 $('search').addEventListener('input', render);
 $('refreshBtn').addEventListener('click', load);
+$('excelBtn').addEventListener('click', downloadExcel);
 $('logoutBtn').addEventListener('click', () => logout(''));
 $('settingsBtn').addEventListener('click', openSettings);
 $('settingsBack').addEventListener('click', closeSettings);
-$('addTask').addEventListener('click', addTask);
+$('addWorker').addEventListener('click', addWorker);
 $('saveSettings').addEventListener('click', saveSettings);
 $('pin').addEventListener('input', () => $('pin').classList.remove('invalid'));
 showScreen(true);
@@ -81,19 +82,17 @@ $('loginForm').addEventListener('submit', async e => {
 });
 
 // ---------- Loading reports ----------
-async function fetchList(p) {
+function period() {
   const range = $('range').value; // 0 = today, 1 = yesterday, 7 / 30 = last N days, day = one chosen day
   const today = new Date();
-  let from, to;
-  if (range === 'day') {
-    from = to = $('day').value || ymd(today);
-  } else {
-    const days = Number(range);
-    from = ymd(addDays(today, days <= 1 ? -days : 1 - days));
-    to = ymd(days === 1 ? addDays(today, -1) : today);
-  }
+  if (range === 'day') { const d = $('day').value || ymd(today); return { from: d, to: d }; }
+  const days = Number(range);
+  return { from: ymd(addDays(today, days <= 1 ? -days : 1 - days)), to: ymd(days === 1 ? addDays(today, -1) : today) };
+}
+
+async function fetchList(p) {
   try {
-    return await api({ action: 'list', pin: p, from, to }, 60000);
+    return await api(Object.assign({ action: 'list', pin: p }, period()), 60000);
   } catch (err) {
     return { ok: false, error: 'network' };
   }
@@ -110,38 +109,33 @@ async function load() {
   $('list').innerHTML = `<p class="empty">${esc(t('loadFailed'))}</p>`;
 }
 
+const workerLabel = r => [r.workerNo, r.workerName].filter(Boolean).join(' · ');
+
 function apply(res) {
   reports = res.reports || [];
-  if (res.settings) settings = res.settings;
   publicPhotos = res.publicPhotos !== false;
   $('sheetLink').hidden = !res.sheetUrl;
   if (res.sheetUrl) $('sheetLink').href = res.sheetUrl;
+  showLiveLinks(res.excelKey);
   const select = $('worker');
   const current = select.value;
-  const names = [...new Set(reports.map(r => r.worker))].sort((a, b) => a.localeCompare(b));
+  const nums = [...new Set(reports.map(r => r.workerNo))].sort((a, b) => Number(a) - Number(b) || a.localeCompare(b));
   select.innerHTML = '';
   select.add(new Option(t('allWorkers'), ''));
-  names.forEach(n => select.add(new Option(n, n)));
-  select.value = names.includes(current) ? current : '';
+  nums.forEach(n => select.add(new Option(workerLabel(reports.find(r => r.workerNo === n)), n)));
+  select.value = nums.includes(current) ? current : '';
   render();
 }
 
 // ---------- Showing reports ----------
-// A ticked task's name: its current name in your language if the task still exists,
-// otherwise the name the worker saw when they sent the report.
-function taskName(x) {
-  const task = (settings.tasks || []).find(s => s.id === x.id);
-  return task ? taskLabel(task) : x.label;
-}
-
 function render() {
   if (!pin) return;
   if ($('worker').options.length) $('worker').options[0].text = t('allWorkers');
   const who = $('worker').value;
   const q = $('search').value.trim().toLowerCase();
-  shown = reports.filter(r => (!who || r.worker === who) &&
-    (!q || [r.worker, r.site, r.notes, ...(r.tasks || []).map(taskName)].join(' ').toLowerCase().includes(q)));
-  $('summary').textContent = t('summary', { r: shown.length, w: new Set(shown.map(r => r.worker)).size });
+  shown = reports.filter(r => (!who || r.workerNo === who) && (!q || searchText(r).includes(q)));
+  $('summary').textContent = t('summary', { r: shown.length, w: new Set(shown.map(r => r.workerNo)).size });
+  $('excelBtn').disabled = !shown.length;
   if (!shown.length) {
     $('list').innerHTML = `<p class="empty">${esc(t('noResults'))}</p>`;
     return;
@@ -153,29 +147,42 @@ function render() {
       day = r.date;
       html += `<h2 class="day-title">${esc(niceDate(day))}</h2>`;
     }
-    const tasks = (r.tasks || []).map(x => `<span class="chip-task" dir="auto">✓ ${esc(taskName(x))}</span>`).join('');
+    const details = detailFields(r).filter(([k, v]) => v && k !== 'date')
+      .map(([k, v]) => `<div><dt>${esc(t(k))}</dt><dd dir="auto">${esc(v)}</dd></div>`).join('');
+    const work = workFields(r).filter(([, v]) => v)
+      .map(([k, v]) => `<span class="chip-task" dir="auto">${esc(t(k))}${v === '✓' ? ' ✓' : ': ' + esc(v.replace(/^✓ /, ''))}</span>`).join('');
     html += `
-      <article class="card report">
-        <div class="head"><span class="worker" dir="auto">${esc(r.worker)}</span><span class="muted">${esc(r.time)}</span></div>
-        ${r.site ? `<div class="site">📍 <span dir="auto">${esc(r.site)}</span></div>` : ''}
-        ${tasks ? `<div class="chips">${tasks}</div>` : ''}
+      <article class="card report" data-r="${idx}">
+        <div class="head">
+          <span class="worker" dir="auto">${esc(workerLabel(r))}</span>
+          <span class="muted">${esc(t('sentAt', { t: stampText(r.received) }))}${r.changed ? ` · <span class="changed">${esc(t('changedAt', { t: stampText(r.changed) }))}</span>` : ''}</span>
+        </div>
+        <dl class="details">${details}</dl>
+        ${work ? `<div class="chips">${work}</div>` : ''}
+        ${cablesTable(r)}
         ${r.notes ? `<div class="notes" dir="auto">${esc(r.notes)}</div>` : ''}
         ${photosHtml(r, idx)}
+        <div class="row end"><button type="button" class="btn small" data-pdf="${idx}">${esc(t('pdf'))}</button></div>
       </article>`;
   });
   $('list').innerHTML = html;
 }
 
-// Photo previews come straight from Google Drive.
-const driveImage = (id, width) => `https://drive.google.com/thumbnail?id=${encodeURIComponent(id)}&sz=w${width}`;
+function searchText(r) {
+  return [workerLabel(r), ...detailFields(r).map(x => x[1]), ...workFields(r).map(x => x[1]), r.notes,
+    ...(r.cables || []).flatMap(c => Object.values(c))].join(' ').toLowerCase();
+}
 
-function photosOf(r) {
-  if (r.photoUrls) return r.photoUrls.map(u => ({ thumb: u, full: u })); // demo mode
-  return (r.photoIds || []).map(id => ({ thumb: driveImage(id, 400), full: driveImage(id, 2000) }));
+function cablesTable(r) {
+  if (!r.cables || !r.cables.length) return '';
+  return `<div class="table-wrap"><table class="cables">
+    <thead><tr><th>#</th>${CABLE_FIELDS.map(([k]) => `<th>${esc(t(k))}</th>`).join('')}</tr></thead>
+    <tbody>${r.cables.map((c, i) => `<tr><td>${i + 1}</td>${CABLE_FIELDS.map(([, key]) => `<td dir="auto">${esc(c[key])}</td>`).join('')}</tr>`).join('')}</tbody>
+  </table></div>`;
 }
 
 function photosHtml(r, idx) {
-  const list = photosOf(r);
+  const list = photoList(r);
   if (!list.length) return '';
   const link = r.folderId
     ? `<p class="drive-link"${publicPhotos ? ' hidden' : ''}><a class="btn small" target="_blank" rel="noopener"
@@ -198,11 +205,13 @@ $('list').addEventListener('error', e => {
   }
 }, true);
 
-// ---------- Full-screen photo viewer ----------
+// ---------- Photo viewer and PDF button ----------
 $('list').addEventListener('click', e => {
+  const pdfBtn = e.target.closest('button[data-pdf]');
+  if (pdfBtn) return printReport(shown[Number(pdfBtn.dataset.pdf)]);
   const btn = e.target.closest('button[data-r]');
   if (!btn) return;
-  lightbox = { list: photosOf(shown[Number(btn.dataset.r)]), i: Number(btn.dataset.i) };
+  lightbox = { list: photoList(shown[Number(btn.dataset.r)]), i: Number(btn.dataset.i) };
   showPhoto();
   $('lightbox').hidden = false;
 });
@@ -230,15 +239,99 @@ document.addEventListener('keydown', e => {
   if (e.key === 'ArrowRight') stepPhoto(1);
 });
 
+// ---------- PDF: a page laid out like the paper form, then "Save as PDF" ----------
+async function printReport(r) {
+  const box = (label, value, wide) => `<div class="pv-box${wide ? ' wide' : ''}"><span>${esc(label)}</span><b dir="auto">${esc(value || '')}</b></div>`;
+  const tick = (label, on, detailLabel, detail) =>
+    `<div class="pv-tick"><span class="pv-mark">${on ? '✔' : ''}</span>${esc(label)}${detailLabel ? ` <em>${esc(detailLabel)}:</em> <b dir="auto">${esc(detail || '')}</b>` : ''}</div>`;
+  const cables = r.cables && r.cables.length ? r.cables : [];
+  const photos = photoList(r);
+  $('printView').innerHTML = `
+    <div class="pv-head">
+      <img src="../icons/company-logo.png" alt="">
+      <div><h1>${esc(t('formTitle'))}</h1><p>${esc(workerLabel(r))}</p></div>
+    </div>
+    <div class="pv-grid">
+      ${box(t('date'), dmy(r.date))}${box(t('team'), r.team, true)}${box(t('section'), r.section)}
+      ${box(t('project'), r.project, true)}${box(t('pit'), r.pit)}${box(t('cut'), cutText(r))}
+      ${box(t('planned'), yesNo(r.planned))}${box(t('nightWork'), r.night ? t('yes') : t('no'))}${box(t('hours'), hoursText(r))}
+    </div>
+    <h2>${esc(t('secWork'))}</h2>
+    <div class="pv-ticks">
+      ${tick(t('closure'), r.closure, t('model'), r.closureModel)}
+      ${tick(t('panel'), r.panel, t('model'), r.panelModel)}
+      ${tick(t('cablesAdded'), r.cablesAdded, t('quantity'), r.cablesQty)}
+      ${tick(t('equipment'), !!r.equipment, '', '')}${r.equipment ? `<div class="pv-sub">${esc(r.equipment)}</div>` : ''}
+      ${tick(t('splices'), !!r.splices, t('quantity'), r.splices)}
+      ${tick(t('opened'), r.opened)}
+      ${tick(t('omission'), r.omission === 'yes', '', '')}<div class="pv-sub">${esc(yesNo(r.omission))}</div>
+    </div>
+    ${cables.length ? `<h2>${esc(t('secCables'))}</h2>
+    <table class="pv-table"><thead><tr><th>#</th>${CABLE_FIELDS.map(([k]) => `<th>${esc(t(k))}</th>`).join('')}</tr></thead>
+      <tbody>${cables.map((c, i) => `<tr><td>${i + 1}</td>${CABLE_FIELDS.map(([, k]) => `<td dir="auto">${esc(c[k])}</td>`).join('')}</tr>`).join('')}</tbody></table>` : ''}
+    <h2>${esc(t('notes'))}</h2>
+    <div class="pv-notes" dir="auto">${esc(r.notes || '')}</div>
+    <p class="pv-foot">${esc(t('sentAt', { t: stampText(r.received) }))}${r.changed ? ' · ' + esc(t('changedAt', { t: stampText(r.changed) })) : ''}</p>
+    ${photos.length ? `<div class="pv-photos">${photos.map(p => `<img src="${esc(r.photoUrls ? p.full : driveImage(p.id, 1000))}" alt="">`).join('')}</div>` : ''}`;
+  $('printView').hidden = false;
+  document.body.classList.add('printing');
+  // Wait (at most 10 seconds) for the logo and photos to load, so they're in the PDF.
+  await Promise.all([...$('printView').querySelectorAll('img')].map(img => img.complete ? null :
+    new Promise(done => { img.onload = img.onerror = done; setTimeout(done, 10000); })));
+  const oldTitle = document.title;
+  document.title = [r.date, r.project, r.pit, r.workerNo].filter(Boolean).join(' ').replace(/[\\/:*?"<>|]/g, '-');
+  window.print();
+  setTimeout(() => { // after the print dialog closes
+    document.title = oldTitle;
+    document.body.classList.remove('printing');
+    $('printView').hidden = true;
+    $('printView').innerHTML = '';
+  }, 500);
+}
+
+// ---------- Excel: the reports on screen, plus a tab with every cable ----------
+function downloadExcel() {
+  if (!shown.length) return;
+  const head = [t('date'), t('workerNo'), t('workerName'), ...detailFields({}).slice(1).map(([k]) => t(k)),
+    ...workFields({}).map(([k]) => t(k)), t('secCables'), t('notes'), t('photos'), t('sent'), t('changed')];
+  const num = v => (/^\d+(\.\d+)?$/.test(String(v || '').trim()) ? Number(v) : v || '');
+  const rows = shown.slice().reverse().map(r => [
+    dmy(r.date), r.workerNo, r.workerName, ...detailFields(r).slice(1).map(([, v]) => v),
+    ...workFields(r).map(([k, v]) => (k === 'splices' ? num(v) : v)),
+    (r.cables || []).length || '', r.notes,
+    (r.photoIds || []).length ? (r.folderId
+      ? { link: 'https://drive.google.com/drive/folders/' + r.folderId, text: '📷 ' + r.photoIds.length }
+      : r.photoIds.length) : '',
+    stampText(r.received), stampText(r.changed)
+  ]);
+  const cableHead = [t('date'), t('workerNo'), t('project'), t('pit'), '#', ...CABLE_FIELDS.map(([k]) => t(k))];
+  const cableRows = [];
+  shown.slice().reverse().forEach(r => (r.cables || []).forEach((c, i) => cableRows.push([
+    dmy(r.date), r.workerNo, r.project, r.pit, i + 1, c.dir, c.type, c.no, num(c.meters), num(c.otdr)])));
+  const rtl = LANG === 'he';
+  const blob = makeXlsx([
+    { name: t('managerTitle'), rows: [head].concat(rows), rtl,
+      widths: [11, 8, 16, 22, 22, 10, 16, 9, 9, 10, 12, 16, 16, 12, 22, 10, 12, 9, 8, 30, 10, 13, 13] },
+    { name: t('secCables'), rows: [cableHead].concat(cableRows), rtl, widths: [11, 8, 22, 16, 5, 14, 14, 12, 10, 10] }
+  ]);
+  const p = period();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `work-reports ${p.from}${p.to !== p.from ? ' – ' + p.to : ''}.xlsx`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
 // ---------- Settings (⚙) ----------
 async function openSettings() {
   $('feed').hidden = true;
   $('settingsScreen').hidden = false;
   $('settingsError').hidden = true;
-  $('taskEditor').innerHTML = `<p class="muted">${esc(t('loading'))}</p>`;
-  $('teamCodeInput').value = '';
+  $('workerEditor').innerHTML = `<p class="muted">${esc(t('loading'))}</p>`;
   $('newPinInput').value = '';
-  $('saveSettings').disabled = $('addTask').disabled = true;
+  $('saveSettings').disabled = $('addWorker').disabled = true;
   window.scrollTo(0, 0);
   let res;
   try {
@@ -248,16 +341,13 @@ async function openSettings() {
   }
   if ($('settingsScreen').hidden) return; // went back meanwhile
   if (res.ok) {
-    settings = res.settings;
-    renderEditor(settings.tasks || []);
-    $('ruleSite').checked = settings.requireSite !== false;
-    $('rulePhoto').checked = settings.requirePhoto === true;
-    $('teamCodeInput').value = res.teamCode || '';
-    $('saveSettings').disabled = $('addTask').disabled = false;
+    renderWorkers(res.workers || []);
+    $('rulePhoto').checked = !res.settings || res.settings.requirePhoto !== false;
+    $('saveSettings').disabled = $('addWorker').disabled = false;
   } else if (res.error === 'bad_pin' || res.error === 'locked') {
     logout(t(res.error === 'locked' ? 'codeLocked' : 'wrongPin'));
   } else {
-    $('taskEditor').innerHTML = '';
+    $('workerEditor').innerHTML = '';
     showSettingsError(t('loadFailed'));
   }
 }
@@ -268,70 +358,112 @@ function closeSettings() {
   render();
 }
 
-// One box per task, with its name in English, Russian and Hebrew.
-function renderEditor(tasks) {
-  $('taskEditor').innerHTML = tasks.map((task, i) => `
-    <div class="task-edit" data-id="${esc(task.id || '')}">
-      ${LANGS.map(([code, name]) => `
-        <label><span class="tag">${code.toUpperCase()}</span>
-          <input data-lang="${code}" lang="${code}" dir="auto" maxlength="60" value="${esc(task[code] || '')}" placeholder="${esc(name)}"></label>`).join('')}
-      <div class="row end">
-        <button type="button" class="btn small" data-act="up" aria-label="${esc(t('moveUp'))}" title="${esc(t('moveUp'))}"${i === 0 ? ' disabled' : ''}>↑</button>
-        <button type="button" class="btn small" data-act="down" aria-label="${esc(t('moveDown'))}" title="${esc(t('moveDown'))}"${i === tasks.length - 1 ? ' disabled' : ''}>↓</button>
-        <button type="button" class="btn small danger" data-act="del" aria-label="${esc(t('deleteTask'))}" title="${esc(t('deleteTask'))}">✕</button>
-      </div>
-    </div>`).join('');
+// ---------- Live Excel link (Excel on a computer: Data → From Web) ----------
+function showLiveLinks(key) {
+  $('liveBtn').hidden = DEMO || !key;
+  if (!key) return;
+  const base = CONFIG.API_URL + '?key=' + encodeURIComponent(key);
+  $('liveReports').value = base;
+  $('liveCables').value = base + '&tab=cables';
 }
 
-function collectTasks() {
-  return [...$('taskEditor').querySelectorAll('.task-edit')].map(row => {
-    const task = { id: row.dataset.id };
-    row.querySelectorAll('input').forEach(input => { task[input.dataset.lang] = input.value.trim(); });
-    return task;
+$('liveBtn').addEventListener('click', () => $('liveCard').showModal());
+$('liveClose').addEventListener('click', () => $('liveCard').close());
+$('liveCard').addEventListener('click', async e => {
+  const btn = e.target.closest('button[data-copy]');
+  if (!btn) return;
+  const input = $(btn.dataset.copy);
+  try {
+    await navigator.clipboard.writeText(input.value);
+  } catch (err) {
+    input.select();
+    document.execCommand('copy');
+  }
+  toast(t('copied'));
+});
+
+$('newLinkBtn').addEventListener('click', async () => {
+  if (!confirm(t('confirmNewLink'))) return;
+  let res;
+  try {
+    res = await api({ action: 'adminSave', pin, newExcelKey: true, settings: { requirePhoto: $('rulePhoto').checked } }, 30000);
+  } catch (err) {
+    res = { ok: false, error: 'network' };
+  }
+  if (res.ok) {
+    showLiveLinks(res.excelKey);
+    toast(t('settingsSaved'));
+  } else if (res.error === 'bad_pin' || res.error === 'locked') {
+    logout(t(res.error === 'locked' ? 'codeLocked' : 'wrongPin'));
+  } else {
+    toast(t('saveFailed'));
+  }
+});
+
+// One row per worker: number, name, PIN.
+function renderWorkers(workers) {
+  $('workerEditor').innerHTML = workers.length ? `
+    <div class="worker-row worker-head"><span>${esc(t('workerNo'))}</span><span>${esc(t('name'))}</span><span>${esc(t('pin'))}</span><span></span></div>` +
+    workers.map(w => `
+    <div class="worker-row">
+      <input data-k="num" inputmode="numeric" maxlength="6" value="${esc(w.num)}" aria-label="${esc(t('workerNo'))}">
+      <input data-k="name" dir="auto" maxlength="80" value="${esc(w.name)}" aria-label="${esc(t('name'))}">
+      <input data-k="pin" inputmode="numeric" maxlength="8" value="${esc(w.pin)}" aria-label="${esc(t('pin'))}">
+      <button type="button" class="btn small danger" aria-label="${esc(t('removeWorker'))}" title="${esc(t('removeWorker'))}">✕</button>
+    </div>`).join('') : '';
+}
+
+function collectWorkers() {
+  return [...$('workerEditor').querySelectorAll('.worker-row:not(.worker-head)')].map(row => {
+    const w = {};
+    row.querySelectorAll('input').forEach(input => { w[input.dataset.k] = input.value.trim(); });
+    return w;
   });
 }
 
-$('taskEditor').addEventListener('click', e => {
-  const btn = e.target.closest('button[data-act]');
+$('workerEditor').addEventListener('click', e => {
+  const btn = e.target.closest('button');
   if (!btn) return;
-  const tasks = collectTasks();
-  const i = [...$('taskEditor').children].indexOf(btn.closest('.task-edit'));
-  if (btn.dataset.act === 'del') tasks.splice(i, 1);
-  if (btn.dataset.act === 'up' && i > 0) tasks.splice(i - 1, 0, tasks.splice(i, 1)[0]);
-  if (btn.dataset.act === 'down' && i < tasks.length - 1) tasks.splice(i + 1, 0, tasks.splice(i, 1)[0]);
-  renderEditor(tasks);
+  const rows = [...$('workerEditor').querySelectorAll('.worker-row:not(.worker-head)')];
+  const workers = collectWorkers();
+  workers.splice(rows.indexOf(btn.closest('.worker-row')), 1);
+  renderWorkers(workers);
 });
 
-function addTask() {
-  const tasks = collectTasks();
-  tasks.push({ id: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5) });
-  renderEditor(tasks);
-  const inputs = [...$('taskEditor').querySelectorAll('.task-edit:last-child input')];
-  (inputs.find(input => input.dataset.lang === LANG) || inputs[0]).focus();
+// The next free number (010, 011, ...) and a random 4-digit PIN.
+function addWorker() {
+  const workers = collectWorkers();
+  const next = Math.max(9, ...workers.map(w => Number(w.num)).filter(n => !isNaN(n))) + 1;
+  const random = new Uint32Array(1);
+  crypto.getRandomValues(random);
+  workers.push({ num: String(next).padStart(3, '0'), name: '', pin: String(1000 + random[0] % 9000) });
+  renderWorkers(workers);
+  $('workerEditor').querySelector('.worker-row:last-child [data-k="name"]').focus();
 }
 
 async function saveSettings() {
-  const tasks = collectTasks().filter(task => task.en || task.ru || task.he); // empty boxes are dropped
-  const teamCode = $('teamCodeInput').value.trim();
+  const workers = collectWorkers().filter(w => w.num || w.name || w.pin); // empty rows are dropped
   const newPin = $('newPinInput').value.trim();
-  if (teamCode.length < 4 || (newPin && newPin.length < 4)) return showSettingsError(t('codeLength'));
-  if (teamCode.toLowerCase() === (newPin || pin).toLowerCase()) return showSettingsError(t('codesSame'));
+  if (newPin && newPin.length < 4) return showSettingsError(t('codeLength'));
+  const seen = {};
+  for (const w of workers) {
+    if (!/^\d{1,6}$/.test(w.num)) return showSettingsError(t('workerNumErr', { num: w.num || '?' }));
+    if (!/^\d{4,8}$/.test(w.pin)) return showSettingsError(t('workerPinErr', { num: w.num }));
+    if (seen[Number(w.num)]) return showSettingsError(t('workerDupErr', { num: w.num }));
+    seen[Number(w.num)] = true;
+  }
   $('settingsError').hidden = true;
   $('saveSettings').disabled = true;
   $('saveSettings').textContent = t('loading');
   let res;
   try {
-    res = await api({
-      action: 'adminSave', pin, teamCode, newPin,
-      settings: { tasks, requireSite: $('ruleSite').checked, requirePhoto: $('rulePhoto').checked }
-    }, 30000);
+    res = await api({ action: 'adminSave', pin, newPin, workers, settings: { requirePhoto: $('rulePhoto').checked } }, 30000);
   } catch (err) {
     res = { ok: false, error: 'network' };
   }
   $('saveSettings').disabled = false;
   $('saveSettings').textContent = t('saveSettings');
   if (res.ok) {
-    settings = res.settings;
     if (newPin) {
       pin = newPin;
       localStorage.setItem('managerPin', pin);
@@ -341,8 +473,8 @@ async function saveSettings() {
     return;
   }
   if (res.error === 'bad_pin' || res.error === 'locked') return logout(t(res.error === 'locked' ? 'codeLocked' : 'wrongPin'));
-  const messages = { code_length: 'codeLength', codes_same: 'codesSame', too_big: 'tooBig' };
-  showSettingsError(t(messages[res.error] || 'saveFailed'));
+  const messages = { code_length: 'codeLength', worker_num: 'workerNumErr', worker_pin: 'workerPinErr', worker_dup: 'workerDupErr' };
+  showSettingsError(t(messages[res.error] || 'saveFailed', { num: res.num || '?' }));
 }
 
 function showSettingsError(message) {

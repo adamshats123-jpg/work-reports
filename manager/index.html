@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#0f766e">
+  <meta name="theme-color" content="#ffffff">
   <meta name="robots" content="noindex">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
@@ -13,11 +13,14 @@
   <link rel="icon" type="image/png" href="../icons/manager-192.png">
   <link rel="apple-touch-icon" href="../icons/manager-apple-touch-icon.png">
   <link rel="stylesheet" href="../style.css">
-  <style>:root { --primary: #0f766e; --primary-dark: #115e59; --info-bg: #e0f2ef; --info: #134e4a; }</style>
+  <style>:root { --primary: #26305a; --primary-dark: #1b2245; --info-bg: #e8eaf4; --info: #26305a; }</style>
 </head>
-<body>
+<body class="manager">
   <header class="topbar">
-    <h1 data-i18n="managerTitle">Reports</h1>
+    <div class="brand">
+      <img src="../icons/company-tree.png" alt="" width="34" height="34">
+      <h1 data-i18n="managerTitle">Reports</h1>
+    </div>
     <div class="row">
       <select id="lang" data-i18n-aria="language"></select>
       <button id="settingsBtn" class="chip" type="button" hidden data-i18n-aria="settings">⚙</button>
@@ -27,7 +30,8 @@
   <div id="demoBanner" class="banner info" hidden data-i18n="demoPin"></div>
 
   <main id="login" class="screen" hidden>
-    <form id="loginForm" class="card" novalidate>
+    <form id="loginForm" class="card welcome" novalidate>
+      <div class="logo-grow" aria-hidden="true"><img src="../icons/company-logo.png" alt=""></div>
       <label class="field">
         <span data-i18n="managerPin"></span>
         <input id="pin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" required>
@@ -38,7 +42,7 @@
   </main>
 
   <!-- Everyone's reports -->
-  <main id="feed" class="screen" hidden>
+  <main id="feed" class="screen wide-screen" hidden>
     <div class="toolbar">
       <select id="range">
         <option value="0" data-i18n="today"></option>
@@ -54,35 +58,33 @@
       <input id="search" type="search" dir="auto" autocomplete="off" data-i18n-ph="search">
       <button id="refreshBtn" class="btn" type="button" data-i18n="refresh"></button>
     </div>
+    <div class="toolbar">
+      <button id="excelBtn" class="btn small outline" type="button" data-i18n="downloadExcel"></button>
+      <button id="liveBtn" class="btn small outline" type="button" hidden data-i18n="liveTitle"></button>
+      <a id="sheetLink" class="btn small" target="_blank" rel="noopener" hidden data-i18n="openSheet"></a>
+    </div>
     <p id="summary" class="summary muted"></p>
-    <p><a id="sheetLink" class="btn small" target="_blank" rel="noopener" hidden data-i18n="openSheet"></a></p>
     <div id="list"></div>
   </main>
 
-  <!-- Settings (⚙): the task checklist, the report rules and the codes -->
+  <!-- Settings (⚙): workers, report rules, manager PIN -->
   <main id="settingsScreen" class="screen" hidden>
     <div class="settings-head">
       <button id="settingsBack" class="btn small" type="button">‹ <span data-i18n="back"></span></button>
       <h2 data-i18n="settings"></h2>
     </div>
     <section class="card">
-      <h2 data-i18n="tasksSettings"></h2>
-      <p class="muted" data-i18n="tasksSettingsHint"></p>
-      <div id="taskEditor"></div>
-      <button id="addTask" class="btn outline" type="button" data-i18n="addTask"></button>
+      <h2 data-i18n="workersTitle"></h2>
+      <p class="muted" data-i18n="workersHint"></p>
+      <div id="workerEditor"></div>
+      <button id="addWorker" class="btn outline wide" type="button" data-i18n="addWorker"></button>
     </section>
     <section class="card">
       <h2 data-i18n="rulesTitle"></h2>
-      <label class="check"><input id="ruleSite" type="checkbox"><span data-i18n="requireSite"></span></label>
       <label class="check"><input id="rulePhoto" type="checkbox"><span data-i18n="requirePhoto"></span></label>
     </section>
     <section class="card">
-      <h2 data-i18n="codesTitle"></h2>
-      <label class="field">
-        <span data-i18n="teamCode"></span>
-        <input id="teamCodeInput" maxlength="40" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
-        <small class="muted" data-i18n="teamCodeChangeHint"></small>
-      </label>
+      <h2 data-i18n="pinTitle"></h2>
       <label class="field">
         <span data-i18n="newPin"></span>
         <input id="newPinInput" type="password" maxlength="40" autocomplete="new-password" autocapitalize="off" spellcheck="false">
@@ -92,6 +94,31 @@
     <p id="settingsError" class="error" role="alert" hidden></p>
     <button id="saveSettings" class="btn primary big" type="button" data-i18n="saveSettings"></button>
   </main>
+
+  <!-- Live Excel: the link to paste into Excel on a computer once; Excel then keeps the table up to date -->
+  <dialog id="liveCard">
+    <h2 data-i18n="liveTitle"></h2>
+    <ol class="steps">
+      <li data-i18n="liveStep1"></li>
+      <li data-i18n="liveStep2"></li>
+      <li data-i18n="liveStep3"></li>
+    </ol>
+    <label class="field">
+      <span data-i18n="liveReports"></span>
+      <span class="copy-row"><input id="liveReports" readonly dir="ltr"><button type="button" class="btn small primary" data-copy="liveReports" data-i18n="copy"></button></span>
+    </label>
+    <label class="field">
+      <span data-i18n="liveCables"></span>
+      <span class="copy-row"><input id="liveCables" readonly dir="ltr"><button type="button" class="btn small" data-copy="liveCables" data-i18n="copy"></button></span>
+    </label>
+    <div class="row spread">
+      <button id="newLinkBtn" class="btn small danger" type="button" data-i18n="newLink"></button>
+      <button id="liveClose" class="btn primary" type="button" data-i18n="close"></button>
+    </div>
+  </dialog>
+
+  <!-- Filled in just before printing a report as PDF -->
+  <div id="printView" class="print-view" hidden></div>
 
   <div id="lightbox" class="lightbox" hidden>
     <img id="lbImg" alt="">
@@ -103,6 +130,7 @@
   <script src="../config.js"></script>
   <script src="../i18n.js"></script>
   <script src="../common.js"></script>
+  <script src="xlsx.js"></script>
   <script src="manager.js"></script>
 </body>
 </html>
